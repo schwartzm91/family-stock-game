@@ -72,6 +72,13 @@
   .bar.up{background:var(--up);left:50%}
   .bar.down{background:var(--down);right:50%}
 
+  .portfolio{margin-top:22px;background:var(--surface);border:1px solid var(--hairline);border-radius:12px;padding:16px;text-align:center}
+  .portfolio .p-label{font-size:11px;letter-spacing:.18em;color:var(--gold);text-transform:uppercase;font-weight:700}
+  .portfolio .p-sub{font-size:12px;color:var(--muted);margin-top:2px}
+  .portfolio .p-vals{margin-top:8px;display:flex;justify-content:center;align-items:baseline;gap:12px;flex-wrap:wrap}
+  .portfolio .p-total{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
+  .portfolio .p-note{font-size:11.5px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
+
   footer{margin-top:30px;text-align:center;color:var(--muted);font-size:12px;line-height:1.7}
   footer .rules{color:var(--ink-2)}
   @media (max-width:560px){
@@ -89,7 +96,7 @@
   <header>
     <div class="kicker">Official · No Appeals · Commissioner's Ruling Is Final</div>
     <h1>FAMILY STOCK GAME</h1>
-    <div class="sub">Locked <b>July 15, 2026</b> &nbsp;·&nbsp; Judgment Day <b>January 15, 2027</b> &nbsp;·&nbsp; Highest % gain takes the belt</div>
+    <div class="sub">Locked <b>July 15, 2026</b> &nbsp;·&nbsp; Judgment Day <b>January 1, 2027</b> &nbsp;·&nbsp; Highest % gain takes the belt</div>
   </header>
 
   <div class="meta-row">
@@ -100,7 +107,7 @@
 
   <div class="progress">
     <div class="track"><div class="fill" id="season-fill"></div></div>
-    <div class="cap"><span>Jul 15</span><span id="season-pct"></span><span>Jan 15</span></div>
+    <div class="cap"><span>Jul 15</span><span id="season-pct"></span><span>Jan 1</span></div>
   </div>
 
   <div class="toolbar">
@@ -113,8 +120,16 @@
 
   <div class="board" id="board"></div>
 
+  <div class="portfolio">
+    <div class="p-label">The Family Fund</div>
+    <div class="p-sub">One share of everything, bought at the lock</div>
+    <div class="p-vals"><span class="p-total" id="pf-total">–</span><span class="pct flat" id="pf-chg"></span></div>
+    <div class="p-note" id="pf-note"></div>
+  </div>
+
   <footer>
-    <div class="rules">One stock each. Locked at the 7/15/26 close-of-draft price. No trades, no crying, no do-overs.</div>
+    <div class="rules">One stock each. Locked at the official 7/15/26 closing price. No trades, no crying, no do-overs.</div>
+    <div>Locks audited and certified by the commissioner's office on 7/16/26. All appeals denied.</div>
     <div>Live prices via Yahoo Finance (may be delayed ~15 min). If a price won't load, the last known number is shown.</div>
     <div id="note"></div>
   </footer>
@@ -122,14 +137,14 @@
 
 <script>
 const LOCK_DATE = new Date('2026-07-15T00:00:00-04:00');
-const END_DATE  = new Date('2027-01-15T16:00:00-05:00');
+const END_DATE  = new Date('2027-01-01T00:00:00-05:00'); // final scores = 12/31/26 close
 
 const PLAYERS = [
   {name:'Matthew', sym:'OKLO',  company:'Oklo',              lock:45.69,   chirp:'Defending champ drafts a nuclear reactor three weeks before it turns on. Winning DNA.'},
-  {name:'Hanna',   sym:'MU',    company:'Micron Technology', lock:3617.12, chirp:'Boarded a rocket mid-flight and asked if there are snacks.'},
+  {name:'Hanna',   sym:'MU',    company:'Micron Technology', lock:904.28,  chirp:'Boarded a rocket mid-flight and asked if there are snacks.'},
   {name:'Torrey',  sym:'IONQ',  company:'IonQ',              lock:37.51,   chirp:'Same quantum stock, second straight round. That is not a pick, that is a hostage situation.'},
   {name:'Tony',    sym:'SKHY',  company:'SK hynix',          lock:176.46,  chirp:'Quietly drafted the company that makes Hanna’s stock possible. Sneaky good.'},
-  {name:'JR',      sym:'ZNOG',  company:'Zion Oil & Gas',    lock:0.40,    chirp:'His stock costs less than checkout gum. One press release from glory, one bad Tuesday from a souvenir.'},
+  {name:'JR',      sym:'ZNOG',  company:'Zion Oil & Gas',    lock:0.3977,  chirp:'His stock costs less than checkout gum. One press release from glory, one bad Tuesday from a souvenir.'},
   {name:'Gregg',   sym:'BDRBF', company:'Bombardier',        lock:228.92,  chirp:'Drafted the vibe of wealth. Planes go up 30,000 feet, Gregg, not 80 percent.'},
   {name:'Charise', sym:'ORCL',  company:'Oracle',            lock:132.49,  chirp:'A genuinely sensible investment. Tragically, this is not a sensible contest.'},
   {name:'Macklin', sym:'DIS',   company:'Disney',            lock:97.15,   chirp:'Brought a theme park to a knife fight. Enjoy the churros, buddy.'},
@@ -188,6 +203,16 @@ function render(){
   document.getElementById('leader-pct').textContent = topChg > 0 ? '+' + topChg.toFixed(1) + '%' : '–';
   document.getElementById('season-fill').style.width = seasonPct() + '%';
   document.getElementById('season-pct').textContent = seasonPct().toFixed(0) + '% of season played';
+
+  const totalLock = state.reduce((s,p) => s + p.lock, 0);
+  const totalCur  = state.reduce((s,p) => s + p.cur, 0);
+  const pfChg = (totalCur/totalLock - 1) * 100;
+  const pfDir = pfChg > 0.005 ? 'up' : pfChg < -0.005 ? 'down' : 'flat';
+  document.getElementById('pf-total').textContent = fmtPrice(totalCur);
+  const pfChgEl = document.getElementById('pf-chg');
+  pfChgEl.textContent = fmtPct(pfChg);
+  pfChgEl.className = 'pct ' + pfDir;
+  document.getElementById('pf-note').textContent = 'Started at ' + fmtPrice(totalLock) + ' on 7/15/26';
 }
 
 const PROXIES = [
