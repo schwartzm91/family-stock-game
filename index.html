@@ -217,30 +217,51 @@ function render(){
 
 const PROXIES = [
   u => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
+  u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u),
   u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
 ];
 
-async function fetchQuote(sym){
-  const target = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=2d`;
+async function proxyJson(target){
   for (const wrap of PROXIES){
     try{
-      const r = await fetch(wrap(target), {signal: AbortSignal.timeout(9000)});
+      const r = await fetch(wrap(target), {signal: AbortSignal.timeout(10000)});
       if(!r.ok) continue;
       const j = await r.json();
-      const price = j?.chart?.result?.[0]?.meta?.regularMarketPrice;
-      if (typeof price === 'number' && price > 0) return price;
+      if (j) return j;
     }catch(e){ /* try next proxy */ }
   }
   return null;
 }
 
+async function fetchAll(){
+  const prices = {};
+  const syms = state.map(p => p.sym);
+  // one batched request for every ticker at once
+  const batch = await proxyJson('https://query1.finance.yahoo.com/v8/finance/spark?symbols=' + syms.join(',') + '&range=1d&interval=1d');
+  const results = batch?.spark?.result;
+  if (Array.isArray(results)){
+    for (const r of results){
+      const price = r?.response?.[0]?.meta?.regularMarketPrice;
+      if (typeof price === 'number' && price > 0) prices[r.symbol] = price;
+    }
+  }
+  // sequential per-ticker fallback for anything the batch missed
+  for (const sym of syms){
+    if (prices[sym]) continue;
+    const j = await proxyJson('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sym) + '?interval=1d&range=2d');
+    const price = j?.chart?.result?.[0]?.meta?.regularMarketPrice;
+    if (typeof price === 'number' && price > 0) prices[sym] = price;
+  }
+  return prices;
+}
+
 async function refresh(){
   const btn = document.getElementById('refresh');
   btn.disabled = true; btn.textContent = 'Fetching…';
-  const results = await Promise.all(state.map(p => fetchQuote(p.sym)));
+  const prices = await fetchAll();
   let ok = 0;
-  results.forEach((price, i) => {
-    if (price !== null){ state[i].cur = price; state[i].live = true; ok++; }
+  state.forEach(p => {
+    if (prices[p.sym]){ p.cur = prices[p.sym]; p.live = true; ok++; }
   });
   render();
   const now = new Date();
@@ -255,6 +276,7 @@ async function refresh(){
 
 render();
 refresh();
+setInterval(refresh, 5 * 60 * 1000); // auto-refresh every 5 minutes while open
 </script>
 </body>
 </html>
