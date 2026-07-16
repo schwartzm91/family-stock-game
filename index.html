@@ -130,7 +130,7 @@
   <footer>
     <div class="rules">One stock each. Locked at the official 7/15/26 closing price. No trades, no crying, no do-overs.</div>
     <div>Locks audited and certified by the commissioner's office on 7/16/26. All appeals denied.</div>
-    <div>Live prices via Yahoo Finance (may be delayed ~15 min). If a price won't load, the last known number is shown.</div>
+    <div>Live prices from the family sheet via Google Finance (may be delayed ~15 min). If a price won't load, the last known number is shown.</div>
     <div id="note"></div>
   </footer>
 </div>
@@ -215,6 +215,42 @@ function render(){
   document.getElementById('pf-note').textContent = 'Started at ' + fmtPrice(totalLock) + ' on 7/15/26';
 }
 
+// PRIMARY SOURCE: the family Google Sheet (GOOGLEFINANCE prices), read via
+// Google's gviz endpoint loaded as a script tag — no CORS, no relays, no keys.
+const SHEET_ID = '1lo4kr3SvOyWs7LAvrvCIdYZDJx88pVZRgW44MzR5FTA';
+const SHEET_GID = '94589398';
+const SYMSET = new Set(PLAYERS.map(p => p.sym));
+
+function fetchSheet(){
+  return new Promise((resolve, reject) => {
+    const cb = '__gvizCb' + Math.floor(Math.random() * 1e9);
+    const s = document.createElement('script');
+    const timer = setTimeout(() => { cleanup(); reject(new Error('sheet timeout')); }, 12000);
+    function cleanup(){ clearTimeout(timer); try{ delete window[cb]; }catch(e){} s.remove(); }
+    window[cb] = resp => { cleanup(); resolve(resp); };
+    s.onerror = () => { cleanup(); reject(new Error('sheet load failed')); };
+    s.src = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/gviz/tq?gid=' + SHEET_GID +
+            '&tqx=out:json;responseHandler:' + cb + '&t=' + Date.now();
+    document.head.appendChild(s);
+  });
+}
+
+function sheetPrices(resp){
+  const prices = {};
+  const rows = resp?.table?.rows ?? [];
+  for (const row of rows){
+    const vals = (row.c || []).map(x => x ? x.v : null);
+    const symIdx = vals.findIndex(v => typeof v === 'string' && SYMSET.has(v.trim().toUpperCase()));
+    if (symIdx === -1) continue;
+    const sym = vals[symIdx].trim().toUpperCase();
+    // after the ticker: lock price, then current price (columns C and D)
+    const nums = vals.slice(symIdx + 1).filter(v => typeof v === 'number' && v > 0);
+    if (nums.length >= 2) prices[sym] = nums[1];
+  }
+  return prices;
+}
+
+// BACKUP SOURCE: Yahoo via public relays (only used for tickers the sheet misses)
 const PROXIES = [
   u => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
   u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u),
@@ -234,23 +270,21 @@ async function proxyJson(target){
 }
 
 async function fetchAll(){
-  const prices = {};
+  let prices = {};
   const syms = state.map(p => p.sym);
-  // one batched request for every ticker at once
-  const batch = await proxyJson('https://query1.finance.yahoo.com/v8/finance/spark?symbols=' + syms.join(',') + '&range=1d&interval=1d');
-  const results = batch?.spark?.result;
-  if (Array.isArray(results)){
-    for (const r of results){
-      const price = r?.response?.[0]?.meta?.regularMarketPrice;
-      if (typeof price === 'number' && price > 0) prices[r.symbol] = price;
+  // 1) the family sheet — primary source
+  try{ prices = sheetPrices(await fetchSheet()); }catch(e){ prices = {}; }
+  // 2) Yahoo relay backup for anything the sheet missed
+  const missing = syms.filter(sym => !prices[sym]);
+  if (missing.length){
+    const batch = await proxyJson('https://query1.finance.yahoo.com/v8/finance/spark?symbols=' + missing.join(',') + '&range=1d&interval=1d');
+    const results = batch?.spark?.result;
+    if (Array.isArray(results)){
+      for (const r of results){
+        const price = r?.response?.[0]?.meta?.regularMarketPrice;
+        if (typeof price === 'number' && price > 0) prices[r.symbol] = price;
+      }
     }
-  }
-  // sequential per-ticker fallback for anything the batch missed
-  for (const sym of syms){
-    if (prices[sym]) continue;
-    const j = await proxyJson('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sym) + '?interval=1d&range=2d');
-    const price = j?.chart?.result?.[0]?.meta?.regularMarketPrice;
-    if (typeof price === 'number' && price > 0) prices[sym] = price;
   }
   return prices;
 }
